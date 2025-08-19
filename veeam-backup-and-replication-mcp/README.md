@@ -1,35 +1,68 @@
-# Veeam Backup & Replication MCP Server
+# Veeam VBR MCP Server - Hybrid Edition
 
-<p align="center">
-  <img src="assets/vbr-mcp-logo.png" alt="Veeam MCP Server Logo"/>
-</p>
+A hybrid Model Context Protocol (MCP) server for Veeam Backup & Replication that supports both traditional MCP and HTTP/OpenAPI modes **simultaneously**.
 
-<p align="center">
-  <strong>AI-powered Veeam Backup & Replication management through Model Context Protocol</strong>
-</p>
+## 🚀 **What Makes This "Hybrid"?**
 
-<p align="center">
-  <a href="#features">Features</a> |
-  <a href="#installation">Installation</a> |
-  <a href="#usage">Usage</a> |
-  <a href="#tools">Available Tools</a> |
-  <a href="#development">Development</a>
-</p>
+This server is **NOT** just a traditional MCP server. It's a **hybrid architecture** that:
 
-The Veeam Backup & Replication MCP Server enables AI assistants to interact with Veeam Backup & Replication through the Model Context Protocol. Monitor backup jobs, check repository status, analyze license usage, and manage your backup infrastructure, all through natural language interactions with compatible AI systems.
+1. **Runs both protocols simultaneously** - MCP (stdio) AND HTTP (REST)
+2. **Shares the same tool logic** - Tools work identically in both modes
+3. **Single deployment** - One server serves both Claude Desktop AND Copilot Studio
+4. **No external proxy needed** - Unlike MCPO, this is built directly into the server
 
-## Features
+## 🎯 **Three Operating Modes**
 
-- 🔐 Secure authentication with Veeam Backup & Replication REST API
-- 📊 Access detailed information about your backup environment
-- 📝 Monitor backup sessions and job status
-- 💾 Check repository capacity and health
-- 📈 Analyze license usage and compliance
-- 🧩 Extensible architecture with dynamically loaded tools
-- 🤖 Seamless integration with AI assistants supporting MCP
+### **Mode 1: Traditional MCP Only** (Claude Desktop)
+```bash
+npm run start:mcp
+# or
+node vbr-mcp-server.js --mcp
+```
+- **Purpose**: Claude Desktop and other MCP clients
+- **Communication**: Raw stdio protocol
+- **Tools**: Available as MCP tools (`/backup-sessions`, `/backup-jobs`)
+- **Use Case**: When you only need Claude Desktop integration
 
-## Installation
+### **Mode 2: HTTP/OpenAPI Only** (Copilot Studio)
+```bash
+npm run start:http
+# or
+node vbr-mcp-server.js --http --port=8000
+```
+- **Purpose**: Copilot Studio, Open WebUI, web-based clients
+- **Communication**: HTTP/HTTPS REST endpoints
+- **Tools**: Available as REST API endpoints (`/backup-sessions`, `/backup-jobs`)
+- **Use Case**: When you only need web-based client integration
 
+### **Mode 3: Hybrid (Both Modes Simultaneously)** ⭐ **RECOMMENDED**
+```bash
+npm start
+# or
+node vbr-mcp-server.js
+```
+- **Purpose**: Support both Claude Desktop AND Copilot Studio simultaneously
+- **Communication**: Both stdio AND HTTP protocols running at the same time
+- **Tools**: Available in both protocols simultaneously
+- **Use Case**: When you want both Claude Desktop AND Copilot Studio to work
+
+## 🔑 **Key Benefits of Hybrid Mode**
+
+✅ **Single Server**: One application serves both protocols  
+✅ **Shared Tools**: Same tool logic for both MCP and HTTP  
+✅ **Consistent Behavior**: Tools work identically in both modes  
+✅ **Easy Management**: One configuration, one deployment  
+✅ **Flexible Clients**: Support any MCP or HTTP client  
+✅ **No External Dependencies**: Unlike MCPO, no proxy service needed  
+
+## 🛠️ Installation
+
+### Prerequisites
+- Node.js 18+ 
+- npm or yarn
+- Access to Veeam Backup & Replication server
+
+### Local Installation
 ```bash
 # Clone the repository
 git clone https://github.com/jorgedlcruz/modelcontextprotocol_veeam.git
@@ -38,149 +71,314 @@ cd modelcontextprotocol_veeam/veeam-backup-and-replication-mcp
 # Install dependencies
 npm install
 
-# Optional, but recommended to add your credentials to the /tools/auth-tool.js. If not you will need to use the next every time you use it. which is not ideal to pass user/pass plain in the AI context
-@tool auth-vbr {"host":"YOURHOST","username":".\\YOURUSER","password":"YOURPASS"}
+# Copy and configure environment
+cp env.example .env
+# Edit .env with your Veeam server details
 ```
 
-## Usage
-
-Start the server just to check all is good:
-
+### Docker Installation
 ```bash
-node vbr-mcp-server.js
+# Build and run with docker-compose
+docker-compose up -d
+
+# Or build manually
+docker build -t veeam-mcp-hybrid .
+docker run -p 8000:8000 veeam-mcp-hybrid
 ```
 
-Connect to the server using any MCP-compatible client or AI assistant. The server operates via stdin/stdout using the Model Context Protocol.
+## ⚙️ Configuration
 
-### Claude Desktop Configuration
+### Environment Variables
+Create a `.env` file:
+```env
+VEEAM_HOST=your-veeam-server.com
+VEEAM_PORT=9419
+VEEAM_API_VERSION=1.2-rev0
+VEEAM_USERNAME=your-username
+VEEAM_PASSWORD=your-password
+VEEAM_IGNORE_SSL=true
+```
 
-If you are using Claude Desktop, one of the most powerful MCP Client anyways, you surely have already the Developer Mode enabled, and all, please add the next configuiration to your claude_desktop_config.json
-
-```bash
+### Configuration File
+Edit `config.json` to customize server behavior:
+```json
 {
-  "mcpServers": {
-    "Veeam API": {
-      "command": "node",
-      "args": ["C:/yourpath/vbr-mcp-server.js"]
+  "modes": {
+    "mcp": { "enabled": true },
+    "http": { 
+      "enabled": true, 
+      "port": 8000,
+      "authentication": { "enabled": false }
     }
   }
 }
 ```
 
-Claude Desktop will make sure to start the node server for you and expose the MCP Server as it should.
+## 🔧 Available Tools
 
-### Quick Start
+The server automatically loads these MCP tools:
 
-1. Authenticate with your VBR server. There are two ways, if you have specified the credentials on the /tools/auth-tool.js then just:
+### **Authentication**
+- **auth-tool**: Authenticate with Veeam VBR server
 
+### **Server Information**
+- **server-info-tool**: Get Veeam server information
+
+### **Backup Jobs** ⭐ **NEW - What you actually need!**
+- **backup-jobs-tool**: Get configured backup jobs (not sessions!)
+- **job-details-tool**: Get detailed information about a specific backup job
+
+### **Backup Infrastructure**
+- **backup-proxies-tool**: Manage backup proxies
+- **backup-repositories-tool**: Manage backup repositories
+
+### **Execution History**
+- **backup-sessions-tool**: Monitor backup job execution sessions (history)
+- **license-tools**: Check license information
+
+## 🔑 **Important: Jobs vs Sessions**
+
+### **Backup Jobs** (What you usually want)
+- **What they are**: Configured backup jobs in VBR
+- **Contains**: Job settings, schedule, last run, next run, status
+- **Use when**: You want to see what backup jobs exist and their configuration
+- **Tool**: `get-backup-jobs` or `backup-jobs-tool`
+
+### **Backup Sessions** (Execution history)
+- **What they are**: Historical execution records of jobs
+- **Contains**: When jobs ran, results, errors, completion times
+- **Use when**: You want to see execution history and results
+- **Tool**: `get-backup-sessions` or `backup-sessions-tool`
+
+## 🌐 HTTP/OpenAPI Mode
+
+When running in HTTP mode, the server provides:
+
+- **Root**: `GET /` - Server information and available endpoints
+- **Health**: `GET /health` - Health check endpoint
+- **OpenAPI Spec**: `GET /openapi.json` - OpenAPI specification
+- **Swagger UI**: `GET /docs` - Interactive API documentation
+- **Tool Endpoints**: `POST /{tool-name}` - Execute specific tools
+
+### Example API Usage
+```bash
+# Get server health
+curl http://localhost:8000/health
+
+# Execute backup-jobs tool (get configured jobs)
+curl -X POST http://localhost:8000/backup-jobs \
+  -H "Content-Type: application/json" \
+  -d '{"limit": 10, "typeFilter": "Backup"}'
+
+# Execute backup-sessions tool (get execution history)
+curl -X POST http://localhost:8000/backup-sessions \
+  -H "Content-Type: application/json" \
+  -d '{"limit": 10, "typeFilter": "BackupJob"}'
+
+# Get OpenAPI specification
+curl http://localhost:8000/openapi.json
 ```
-auth-vbr
+
+## 🔌 Integration with Copilot Studio
+
+1. **Start the hybrid server**:
+   ```bash
+   npm run start:http
+   ```
+
+2. **In Copilot Studio**, add the tool URLs:
+   - Base URL: `http://your-server:8000`
+   - Individual tool URLs:
+     - `http://your-server:8000/auth` - Authentication
+     - `http://your-server:8000/backup-jobs` - **Get backup jobs** ⭐
+     - `http://your-server:8000/job-details` - **Get job details** ⭐
+     - `http://your-server:8000/backup-sessions` - Get execution history
+     - `http://your-server:8000/server-info` - Server information
+     - `http://your-server:8000/backup-proxies` - Backup proxies
+     - `http://your-server:8000/backup-repositories` - Backup repositories
+     - `http://your-server:8000/license-tools` - License information
+
+3. **Authentication**: First call the auth endpoint to authenticate with Veeam
+
+## 🔌 Integration with Claude Desktop
+
+### **Prerequisites**
+- Claude Desktop with Developer Mode enabled
+- Access to the server machine or ability to run the server locally
+
+### **Configuration**
+
+1. **Find your Claude Desktop config file**:
+   - **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
+   - **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
+   - **Linux**: `~/.config/Claude/claude_desktop_config.json`
+
+2. **Add the Veeam MCP server configuration**:
+
+#### **Option A: Local Server (Recommended)**
+```json
+{
+  "mcpServers": {
+    "Veeam VBR": {
+      "command": "node",
+      "args": ["/full/path/to/vbr-mcp-server.js", "--mcp"]
+    }
+  }
+}
 ```
 
-If you want to use different server/user/pass any time you want to interact through Veeam MCP, then you can do this in the chat:
-
+#### **Option B: Remote Server (Advanced)**
+```json
+{
+  "mcpServers": {
+    "Veeam VBR": {
+      "command": "ssh",
+      "args": ["user@server", "cd /path/to/server && node vbr-mcp-server.js --mcp"]
+    }
+  }
+}
 ```
-auth-vbr({
-  "host": "your-vbr-server",
-  "username": "domain\\user",
-  "password": "your-password"
+
+#### **Option C: Docker Container**
+```json
+{
+  "mcpServers": {
+    "Veeam VBR": {
+      "command": "docker",
+      "args": ["run", "--rm", "-i", "veeam-mcp-hybrid:latest", "node", "vbr-mcp-server.js", "--mcp"]
+    }
+  }
+}
+```
+
+### **Important Notes for Claude Desktop**
+- **Use `--mcp` flag**: This runs the server in MCP mode only (recommended for Claude Desktop)
+- **Path must be absolute**: Use full path to `vbr-mcp-server.js`
+- **Alternative**: Use no flags for hybrid mode (both MCP and HTTP simultaneously)
+- **Restart Claude Desktop**: After changing config, restart Claude Desktop
+- **Check logs**: If tools don't appear, check server logs for errors
+
+### **Testing in Claude Desktop**
+1. Restart Claude Desktop after configuration
+2. Look for "Veeam VBR" in the MCP servers list
+3. Try using tools like `/backup-jobs` or `/backup-sessions`
+4. If tools don't work, check server logs and Claude Desktop logs
+
+## 🧪 **Usage Examples**
+
+### **Get All Backup Jobs** (Recommended for most use cases)
+```
+get-backup-jobs({
+  "limit": 20,
+  "typeFilter": "Backup"
 })
 ```
 
-The response should be something like:
-
+### **Get Job Details with Recent Sessions**
 ```
-{}
-Authentication successful. Connected to 192.168.1.41. Token received and stored for subsequent API calls.
-```
-
-2. Check your repositories:
-
-```
-get-repositories()
+get-job-details({
+  "jobId": "job-uuid-here",
+  "includeSessions": true,
+  "sessionLimit": 5
+})
 ```
 
-3. View recent backup sessions:
-
+### **Get Recent Backup Sessions** (Execution history)
 ```
-get-backup-sessions({ "limit": 10 })
-```
-
-## Tools
-
-VBR MCP Server provides a suite of tools for interacting with Veeam Backup & Replication:
-
-| Tool | Description | Parameters |
-|------|-------------|------------|
-| `auth-vbr` | Authenticate with VBR server | `host`, `username`, `password` |
-| `get-repositories` | List backup repositories | `limit`, `skip`, `threshold` |
-| `get-proxies` | List backup proxies | `limit`, `skip` |
-| `get-backup-sessions` | List backup sessions | `limit`, `skip` |
-| `get-license-info` | Get license information | - |
-| `get-license-workloads` | Get licensed workloads | - |
-| `get-server-info` | Get VBR server information | - |
-
-## Development
-
-### Project Structure
-
-```
-vbr-mcp-server/
-├── vbr-mcp-server.js                   # Main server file
-├── tools/                              # Tool implementations
-│   ├── auth-tool.js                    # Authentication tool
-│   ├── backup-proxies-tool.js          # Proxies tool
-│   ├── backup-proxies-tool.js          # Proxies tool
-│   ├── backup-repositories-tool.js     # Repositories tool
-│   ├── backup-sessions-tool.js         # Backup Sessions tool
-│   ├── server-info-tool.js             # Get some good server information tool
-├── package.json
-├── .env                                # Environment configuration (not in git)
-└── README.md
+get-backup-sessions({
+  "limit": 10,
+  "typeFilter": "BackupJob"
+})
 ```
 
-### Creating Custom Tools
+## 🔒 Security Considerations
 
-I totally enocurage you to explore the rich Veeam Backup & Replication API, and add new capabilities by creating JavaScript files in the `tools` directory:
+- **Network Access**: Ensure the server is only accessible from trusted networks
+- **Authentication**: Consider enabling API key authentication for production use
+- **SSL/TLS**: Use reverse proxy (nginx, traefik) for HTTPS in production
+- **Firewall**: Restrict access to port 8000 from external networks
 
-```javascript
-// tools/example-tool.js
-import fetch from "node-fetch";
-import { z } from "zod";
+## 🐳 Docker Deployment
 
-export default function(server) {
-  server.tool(
-    "example-tool-name",
-    {
-      param1: z.string().describe("Parameter description"),
-      param2: z.number().optional().describe("Optional parameter")
-    },
-    async (params) => {
-      // Implementation
-      return {
-        content: [{ type: "text", text: "Tool response" }]
-      };
-    }
-  );
+### Quick Start
+```bash
+# Start with docker-compose
+docker-compose up -d
+
+# Check logs
+docker-compose logs -f
+
+# Stop
+docker-compose down
+```
+
+### Production Deployment
+```bash
+# Build production image
+docker build -t veeam-mcp-hybrid:latest .
+
+# Run with environment variables
+docker run -d \
+  --name veeam-mcp \
+  -p 8000:8000 \
+  -e VEEAM_HOST=your-veeam-server.com \
+  -e VEEAM_USERNAME=your-username \
+  -e VEEAM_PASSWORD=your-password \
+  veeam-mcp-hybrid:latest
+```
+
+## 🔍 Troubleshooting
+
+### Common Issues
+
+1. **Connection Refused**: Check if Veeam server is accessible and port 9419 is open
+2. **Authentication Failed**: Verify credentials in `.env` file
+3. **SSL Errors**: Set `VEEAM_IGNORE_SSL=true` for self-signed certificates
+4. **Port Already in Use**: Change port in config or stop conflicting service
+
+### Debug Mode
+```bash
+# Enable debug logging
+DEBUG=* node vbr-mcp-server.js --http
+
+# Check server logs
+docker-compose logs -f veeam-mcp-server
+```
+
+### Health Check
+```bash
+# Check server health
+curl http://localhost:8000/health
+
+# Expected response:
+{
+  "status": "healthy",
+  "mode": "http",
+  "tools": ["auth", "backup-jobs", "job-details", "backup-sessions", ...],
+  "timestamp": "2024-01-01T00:00:00.000Z"
 }
 ```
-## Security
 
-- ⚠️ Never commit credentials to Git
-- 🔒 Use environment variables for sensitive information
-- 🛡️ Consider implementing rate limiting for production use
-- 🔐 Run with limited user permissions when possible
+## 📚 API Documentation
 
-## Requirements
+Once the server is running, visit:
+- **Swagger UI**: `http://localhost:8000/docs`
+- **OpenAPI Spec**: `http://localhost:8000/openapi.json`
 
-- Node.js 18 or higher
-- npm or yarn
-- Access to a Veeam Backup & Replication server
+## 🤝 Contributing
 
-## Contributing
+1. Fork the repository
+2. Create a feature branch
+3. Make your changes
+4. Add tests if applicable
+5. Submit a pull request
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+## 📄 License
 
-## License
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-[MIT](LICENSE)
+## 🙏 Acknowledgments
+
+- [Model Context Protocol](https://modelcontextprotocol.io/) for the MCP specification
+- [Open WebUI](https://github.com/open-webui/open-webui) for the MCPO proxy concept
+- [Veeam Software](https://www.veeam.com/) for the backup and replication platform
