@@ -1,124 +1,384 @@
-# Model Context Protocol for Veeam
+# Veeam VBR MCP Server - Hybrid Edition
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/jorgedlcruz/modelcontextprotocol_veeam/refs/heads/main/veeam-backup-and-replication-mcp/assets/vbr-mcp-logo.png" alt="Veeam MCP Server Logo"/>
+A hybrid Model Context Protocol (MCP) server for Veeam Backup & Replication that supports both traditional MCP and HTTP/OpenAPI modes **simultaneously**.
 
-<p align="center">
-  <strong>Democratizing AI access to Veeam's powerful data protection ecosystem</strong>
-</p>
+## 🚀 **What Makes This "Hybrid"?**
 
-<p align="center">
-  <a href="#vision">Vision</a> |
-  <a href="#components">Components</a> |
-  <a href="#getting-started">Getting Started</a> |
-  <a href="#use-cases">Use Cases</a> |
-  <a href="#roadmap">Roadmap</a>
-</p>
+This server is **NOT** just a traditional MCP server. It's a **hybrid architecture** that:
 
-## Vision
+1. **Runs both protocols simultaneously** - MCP (stdio) AND HTTP (REST)
+2. **Shares the same tool logic** - Tools work identically in both modes
+3. **Single deployment** - One server serves both Claude Desktop AND Copilot Studio
+4. **No external proxy needed** - Unlike MCPO, this is built directly into the server
 
-The Model Context Protocol for Veeam project aims to bridge the gap between artificial intelligence and Veeam's robust data protection ecosystem. By leveraging the Model Context Protocol (MCP), I am enabling AI assistants to directly interact with Veeam's feature-rich APIs, creating new possibilities for data management, monitoring, and protection.
+## 🎯 **Three Operating Modes**
 
-My goal is to democratize access to Veeam's powerful capabilities through natural language, allowing administrators, DevOps engineers, and IT professionals to:
+### **Mode 1: Traditional MCP Only** (Claude Desktop)
+```bash
+npm run start:mcp
+# or
+node vbr-mcp-server.js --mcp
+```
+- **Purpose**: Claude Desktop and other MCP clients
+- **Communication**: Raw stdio protocol
+- **Tools**: Available as MCP tools (`/backup-sessions`, `/backup-jobs`)
+- **Use Case**: When you only need Claude Desktop integration
 
-- 💬 Interact with Veeam products through conversational AI
-- 🔍 Get instant insights into backup infrastructure
-- 📊 Receive proactive recommendations and analysis
-- 🛠️ Troubleshoot issues with AI-assisted guidance
-- 🤖 Automate routine tasks through natural language commands
+### **Mode 2: HTTP/OpenAPI Only** (Copilot Studio)
+```bash
+npm run start:http
+# or
+node vbr-mcp-server.js --http --port=8000
+```
+- **Purpose**: Copilot Studio, Open WebUI, web-based clients
+- **Communication**: HTTP/HTTPS REST endpoints
+- **Tools**: Available as REST API endpoints (`/backup-sessions`, `/backup-jobs`)
+- **Use Case**: When you only need web-based client integration
 
-## Components
+### **Mode 3: Hybrid (Both Modes Simultaneously)** ⭐ **RECOMMENDED**
+```bash
+npm start
+# or
+node vbr-mcp-server.js
+```
+- **Purpose**: Support both Claude Desktop AND Copilot Studio simultaneously
+- **Communication**: Both stdio AND HTTP protocols running at the same time
+- **Tools**: Available in both protocols simultaneously
+- **Use Case**: When you want both Claude Desktop AND Copilot Studio to work
 
-This repository hosts a collection of MCP servers for different Veeam products:
+## 🔑 **Key Benefits of Hybrid Mode**
 
-| Component | Status | Description |
-|-----------|--------|-------------|
-| [Veeam Backup & Replication](./veeam-backup-and-replication-mcp) | ✅ Available | Monitor and manage VBR servers, jobs, repositories, and proxies |
-| Veeam ONE | 🚧 In Development | Access monitoring, reporting, and business view capabilities |
-| Veeam Service Provider Console | 🔮 Planned | Manage multi-tenant environments and service provider operations |
-| Veeam Recovery Orchestrator | 🔮 Planned | Orchestrate disaster recovery testing and execution |
-| Kasten K10| 🔮 Planned | Kubernetes-native backup and disaster recovery |
+✅ **Single Server**: One application serves both protocols  
+✅ **Shared Tools**: Same tool logic for both MCP and HTTP  
+✅ **Consistent Behavior**: Tools work identically in both modes  
+✅ **Easy Management**: One configuration, one deployment  
+✅ **Flexible Clients**: Support any MCP or HTTP client  
+✅ **No External Dependencies**: Unlike MCPO, no proxy service needed  
 
-## Getting Started
+## 🛠️ Installation
 
-Each MCP server has its own detailed installation and usage instructions. To get started with the Veeam Backup & Replication MCP server:
+### Prerequisites
+- Node.js 18+ 
+- npm or yarn
+- Access to Veeam Backup & Replication server
 
+### Local Installation
 ```bash
 # Clone the repository
-git clone https://github.com/jorgedlcruz/modelcontextprotocol_veeam.git
-cd modelcontextprotocol_veeam/veeam-backup-and-replication-mcp
+git clone https://github.com/mritsurgeon/veeam-hybrid-mcp.git
+cd veeam-hybrid-mcp
 
 # Install dependencies
 npm install
 
-# Start the server, not required if you use Claude Desktop
-node vbr-mcp-server.js
+# Copy and configure environment
+cp env.example .env
+# Edit .env with your Veeam server details
 ```
 
-Connect to the server using any MCP-compatible client or AI assistant, such as Claude or compatible models that support function calling through the Model Context Protocol.
-
-### Claude Desktop Configuration
-
-If you are using Claude Desktop, one of the most powerful MCP Client anyways, you surely have already the Developer Mode enabled, and all, please add the next configuiration to your claude_desktop_config.json
-
+### Docker Installation
 ```bash
+# Build and run with docker-compose
+docker-compose up -d
+
+# Or build manually
+docker build -t veeam-mcp-hybrid .
+docker run -p 8000:8000 veeam-mcp-hybrid
+```
+
+## ⚙️ Configuration
+
+### Environment Variables
+Create a `.env` file:
+```env
+VEEAM_HOST=your-veeam-server.com
+VEEAM_PORT=9419
+VEEAM_API_VERSION=1.2-rev0
+VEEAM_USERNAME=your-username
+VEEAM_PASSWORD=your-password
+VEEAM_IGNORE_SSL=true
+```
+
+### Configuration File
+Edit `config.json` to customize server behavior:
+```json
 {
-  "mcpServers": {
-    "Veeam API": {
-      "command": "node",
-      "args": ["C:/yourpath/vbr-mcp-server.js"]
+  "modes": {
+    "mcp": { "enabled": true },
+    "http": { 
+      "enabled": true, 
+      "port": 8000,
+      "authentication": { "enabled": false }
     }
   }
 }
 ```
 
-## Use Cases
+## 🔧 Available Tools
 
-### IT Administrators
-- "Show me all failed backup jobs from the last 24 hours"
-- "Is there any repository approaching capacity threshold?"
-- "What's our current license usage and when does it expire?"
-- "Which VMs had the largest backup size increase this week?"
+The server automatically loads these MCP tools:
 
-### DevOps Engineers
-- "Check if our production SQL Server was successfully backed up last night"
-- "Compare restore points available for the web application servers"
-- "Verify backup copies were successfully transferred to our DR site"
+### **Authentication**
+- **auth-tool**: Authenticate with Veeam VBR server
 
-### Service Providers (future)
-- "Which tenants have the highest backup growth rate this month?"
-- "Show me customers with backup jobs consistently failing"
-- "Generate a license consumption report for quarterly billing"
+### **Server Information**
+- **server-info-tool**: Get Veeam server information
 
-## Roadmap
+### **Backup Jobs** ⭐ **NEW - What you actually need!**
+- **backup-jobs-tool**: Get configured backup jobs (not sessions!)
+- **job-details-tool**: Get detailed information about a specific backup job
 
-- 🚀 **Milestone 1**: Complete Veeam Backup & Replication MCP server with full feature coverage
-- 🚀 **Milestone 2**: Release Veeam ONE MCP server
-- 🚀 **Milestone 3**: Release VSPC MCP server
-- 🚀 **Milestone 4**: Release VRO and K10 MCP servers
-- 🚀 **Ongoing**: Enhance existing servers with additional capabilities and improved AI context
+### **Backup Infrastructure**
+- **backup-proxies-tool**: Manage backup proxies
+- **backup-repositories-tool**: Manage backup repositories
 
-## Contributing
+### **Execution History**
+- **backup-sessions-tool**: Monitor backup job execution sessions (history)
+- **license-tools**: Check license information
 
-I would truly welcome contributions from the community! Whether you're interested in adding support for new Veeam APIs, improving documentation, or enhancing the core functionality, please feel free to submit pull requests or open issues.
+## 🔑 **Important: Jobs vs Sessions**
 
-See our [contribution guidelines](CONTRIBUTING.md) for more details.
+### **Backup Jobs** (What you usually want)
+- **What they are**: Configured backup jobs in VBR
+- **Contains**: Job settings, schedule, last run, next run, status
+- **Use when**: You want to see what backup jobs exist and their configuration
+- **Tool**: `get-backup-jobs` or `backup-jobs-tool`
 
-## Why MCP?
+### **Backup Sessions** (Execution history)
+- **What they are**: Historical execution records of jobs
+- **Contains**: When jobs ran, results, errors, completion times
+- **Use when**: You want to see execution history and results
+- **Tool**: `get-backup-sessions` or `backup-sessions-tool`
 
-The Model Context Protocol provides a standardized way for AI systems to interact with external tools and data sources. By implementing MCP servers for Veeam products, we enable:
+## 🌐 HTTP/OpenAPI Mode
 
-- 🔌 **Interoperability**: Works with any AI assistant that supports the protocol
-- 🧩 **Modularity**: Each tool is self-contained and well-documented
-- 🔒 **Security**: Clear separation between AI systems and your infrastructure
-- 🚀 **Extensibility**: Easy to add new capabilities as Veeam APIs evolve
+When running in HTTP mode, the server provides:
 
-## License
+- **Root**: `GET /` - Server information and available endpoints
+- **Health**: `GET /health` - Health check endpoint
+- **OpenAPI Spec**: `GET /openapi.json` - OpenAPI specification
+- **Swagger UI**: `GET /docs` - Interactive API documentation
+- **Tool Endpoints**: `POST /{tool-name}` - Execute specific tools
 
-This project is licensed under the [MIT License](LICENSE).
+### Example API Usage
+```bash
+# Get server health
+curl http://localhost:8000/health
 
----
+# Execute backup-jobs tool (get configured jobs)
+curl -X POST http://localhost:8000/backup-jobs \
+  -H "Content-Type: application/json" \
+  -d '{"limit": 10, "typeFilter": "Backup"}'
 
-<p align="center">
-  Built with 💙 by the Veeam community
-</p>
+# Execute backup-sessions tool (get execution history)
+curl -X POST http://localhost:8000/backup-sessions \
+  -H "Content-Type: application/json" \
+  -d '{"limit": 10, "typeFilter": "BackupJob"}'
+
+# Get OpenAPI specification
+curl http://localhost:8000/openapi.json
+```
+
+## 🔌 Integration with Copilot Studio
+
+1. **Start the hybrid server**:
+   ```bash
+   npm run start:http
+   ```
+
+2. **In Copilot Studio**, add the tool URLs:
+   - Base URL: `http://your-server:8000`
+   - Individual tool URLs:
+     - `http://your-server:8000/auth` - Authentication
+     - `http://your-server:8000/backup-jobs` - **Get backup jobs** ⭐
+     - `http://your-server:8000/job-details` - **Get job details** ⭐
+     - `http://your-server:8000/backup-sessions` - Get execution history
+     - `http://your-server:8000/server-info` - Server information
+     - `http://your-server:8000/backup-proxies` - Backup proxies
+     - `http://your-server:8000/backup-repositories` - Backup repositories
+     - `http://your-server:8000/license-tools` - License information
+
+3. **Authentication**: First call the auth endpoint to authenticate with Veeam
+
+## 🔌 Integration with Claude Desktop
+
+### **Prerequisites**
+- Claude Desktop with Developer Mode enabled
+- Access to the server machine or ability to run the server locally
+
+### **Configuration**
+
+1. **Find your Claude Desktop config file**:
+   - **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
+   - **Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
+   - **Linux**: `~/.config/Claude/claude_desktop_config.json`
+
+2. **Add the Veeam MCP server configuration**:
+
+#### **Option A: Local Server (Recommended)**
+```json
+{
+  "mcpServers": {
+    "Veeam VBR": {
+      "command": "node",
+      "args": ["/full/path/to/vbr-mcp-server.js", "--mcp"]
+    }
+  }
+}
+```
+
+#### **Option B: Remote Server (Advanced)**
+```json
+{
+  "mcpServers": {
+    "Veeam VBR": {
+      "command": "ssh",
+      "args": ["user@server", "cd /path/to/server && node vbr-mcp-server.js --mcp"]
+    }
+  }
+}
+```
+
+#### **Option C: Docker Container**
+```json
+{
+  "mcpServers": {
+    "Veeam VBR": {
+      "command": "docker",
+      "args": ["run", "--rm", "-i", "veeam-mcp-hybrid:latest", "node", "vbr-mcp-server.js", "--mcp"]
+    }
+  }
+}
+```
+
+### **Important Notes for Claude Desktop**
+- **Use `--mcp` flag**: This runs the server in MCP mode only (recommended for Claude Desktop)
+- **Path must be absolute**: Use full path to `vbr-mcp-server.js`
+- **Alternative**: Use no flags for hybrid mode (both MCP and HTTP simultaneously)
+- **Restart Claude Desktop**: After changing config, restart Claude Desktop
+- **Check logs**: If tools don't appear, check server logs for errors
+
+### **Testing in Claude Desktop**
+1. Restart Claude Desktop after configuration
+2. Look for "Veeam VBR" in the MCP servers list
+3. Try using tools like `/backup-jobs` or `/backup-sessions`
+4. If tools don't work, check server logs and Claude Desktop logs
+
+## 🧪 **Usage Examples**
+
+### **Get All Backup Jobs** (Recommended for most use cases)
+```
+get-backup-jobs({
+  "limit": 20,
+  "typeFilter": "Backup"
+})
+```
+
+### **Get Job Details with Recent Sessions**
+```
+get-job-details({
+  "jobId": "job-uuid-here",
+  "includeSessions": true,
+  "sessionLimit": 5
+})
+```
+
+### **Get Recent Backup Sessions** (Execution history)
+```
+get-backup-sessions({
+  "limit": 10,
+  "typeFilter": "BackupJob"
+})
+```
+
+## 🔒 Security Considerations
+
+- **Network Access**: Ensure the server is only accessible from trusted networks
+- **Authentication**: Consider enabling API key authentication for production use
+- **SSL/TLS**: Use reverse proxy (nginx, traefik) for HTTPS in production
+- **Firewall**: Restrict access to port 8000 from external networks
+
+## 🐳 Docker Deployment
+
+### Quick Start
+```bash
+# Start with docker-compose
+docker-compose up -d
+
+# Check logs
+docker-compose logs -f
+
+# Stop
+docker-compose down
+```
+
+### Production Deployment
+```bash
+# Build production image
+docker build -t veeam-mcp-hybrid:latest .
+
+# Run with environment variables
+docker run -d \
+  --name veeam-mcp \
+  -p 8000:8000 \
+  -e VEEAM_HOST=your-veeam-server.com \
+  -e VEEAM_USERNAME=your-username \
+  -e VEEAM_PASSWORD=your-password \
+  veeam-mcp-hybrid:latest
+```
+
+## 🔍 Troubleshooting
+
+### Common Issues
+
+1. **Connection Refused**: Check if Veeam server is accessible and port 9419 is open
+2. **Authentication Failed**: Verify credentials in `.env` file
+3. **SSL Errors**: Set `VEEAM_IGNORE_SSL=true` for self-signed certificates
+4. **Port Already in Use**: Change port in config or stop conflicting service
+
+### Debug Mode
+```bash
+# Enable debug logging
+DEBUG=* node vbr-mcp-server.js --http
+
+# Check server logs
+docker-compose logs -f veeam-mcp-server
+```
+
+### Health Check
+```bash
+# Check server health
+curl http://localhost:8000/health
+
+# Expected response:
+{
+  "status": "healthy",
+  "mode": "http",
+  "tools": ["auth", "backup-jobs", "job-details", "backup-sessions", ...],
+  "timestamp": "2024-01-01T00:00:00.000Z"
+}
+```
+
+## 📚 API Documentation
+
+Once the server is running, visit:
+- **Swagger UI**: `http://localhost:8000/docs`
+- **OpenAPI Spec**: `http://localhost:8000/openapi.json`
+
+## 🤝 Contributing
+
+1. Fork the repository
+2. Create a feature branch
+3. Make your changes
+4. Add tests if applicable
+5. Submit a pull request
+
+## 📄 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+## 🙏 Acknowledgments
+
+- [Model Context Protocol](https://modelcontextprotocol.io/) for the MCP specification
+- [Open WebUI](https://github.com/open-webui/open-webui) for the MCPO proxy concept
+- [Veeam Software](https://www.veeam.com/) for the backup and replication platform 
