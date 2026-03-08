@@ -15,10 +15,10 @@
       "description": "HTTP/OpenAPI mode for Copilot Studio and web-based clients",
       "cors": {
         "enabled": true,
-        "origins": ["*"]
+        "origins": ["http://localhost:3000"]
       },
       "authentication": {
-        "enabled": false,
+        "enabled": true,
         "apiKey": null
       }
     }
@@ -27,7 +27,7 @@
     "host": "localhost",
     "port": 9419,
     "apiVersion": "1.2-rev0",
-    "ignoreSSL": true
+    "ignoreSSL": false
   },
   "tools": {
     "autoLoad": true,

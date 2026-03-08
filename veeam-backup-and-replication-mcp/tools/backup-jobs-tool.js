@@ -1,12 +1,8 @@
 // tools/backup-jobs-tool.js
 import fetch from "node-fetch";
-import https from "https";
+import { httpsAgent } from "./shared/https-agent.js";
+import { getAuth, notAuthenticatedResponse } from "./shared/auth-store.js";
 import { z } from "zod";
-
-// Create an HTTPS agent that ignores self-signed certificates
-const httpsAgent = new https.Agent({
-  rejectUnauthorized: process.env.VEEAM_IGNORE_SSL === 'true'
-});
 
 export default function(server) {
   // Add backup jobs tool (not sessions!)
@@ -21,43 +17,35 @@ export default function(server) {
     },
     async (params) => {
       try {
-        if (!global.vbrAuth) {
-          return {
-            content: [{ 
-              type: "text", 
-              text: "Not authenticated. Please call auth-vbr tool first." 
-            }],
-            isError: true
-          };
-        }
-        
-        const { host, port = 9419, token, apiVersion = "1.2-rev0" } = global.vbrAuth;
-        const { 
-          limit = 100, 
-          skip = 0, 
+        const auth = getAuth();
+        if (!auth) return notAuthenticatedResponse();
+
+        const { host, port, token, apiVersion } = auth;
+        const {
+          limit = 100,
+          skip = 0,
           typeFilter = "Backup",
           stateFilter,
           nameFilter
         } = params;
-        
+
         // Build query parameters for JOBS API (not sessions!)
         const queryParams = new URLSearchParams({
           limit: limit.toString(),
           skip: skip.toString(),
           typeFilter: typeFilter
         });
-        
+
         if (stateFilter) {
           queryParams.append('stateFilter', stateFilter);
         }
-        
+
         if (nameFilter) {
           queryParams.append('nameFilter', nameFilter);
         }
-        
+
         const apiUrl = `https://${host}:${port}/api/v1/jobs?${queryParams.toString()}`;
-        console.log(`Fetching backup jobs from: ${apiUrl}`);
-        
+
         const response = await fetch(apiUrl, {
           method: 'GET',
           headers: {
@@ -67,20 +55,19 @@ export default function(server) {
           },
           agent: httpsAgent
         });
-        
+
         if (!response.ok) {
           const errorText = await response.text();
           throw new Error(`Failed to fetch backup jobs: ${response.status} ${response.statusText} - ${errorText}`);
         }
-        
+
         const jobsData = await response.json();
-        console.log(`Received jobs data:`, JSON.stringify(jobsData, null, 2));
-        
+
         // Check if we have any jobs
         if (!jobsData.data || jobsData.data.length === 0) {
           return {
-            content: [{ 
-              type: "text", 
+            content: [{
+              type: "text",
               text: `No backup jobs found with type filter: ${typeFilter}. This could mean:\n` +
                     `1. No backup jobs are configured on this VBR server\n` +
                     `2. The type filter '${typeFilter}' is too restrictive\n` +
@@ -95,12 +82,12 @@ export default function(server) {
             isError: false
           };
         }
-        
+
         // Add a summary message at the beginning
         const total = jobsData.pagination?.total || jobsData.data.length;
         const count = jobsData.pagination?.count || jobsData.data.length;
         const summary = `Retrieved ${count} backup jobs out of ${total} total jobs`;
-        
+
         // Format the data for better readability
         const formattedResult = {
           summary,
@@ -127,18 +114,17 @@ export default function(server) {
             nameFilter
           }
         };
-        
+
         return {
-          content: [{ 
-            type: "text", 
+          content: [{
+            type: "text",
             text: JSON.stringify(formattedResult, null, 2)
           }]
         };
       } catch (error) {
-        console.error('Error in get-backup-jobs:', error);
         return {
-          content: [{ 
-            type: "text", 
+          content: [{
+            type: "text",
             text: `Error fetching backup jobs: ${error.message}\n\n` +
                   `Debugging tips:\n` +
                   `1. Check if you're authenticated: call auth-vbr first\n` +
@@ -152,4 +138,4 @@ export default function(server) {
       }
     }
   );
-} 
+}

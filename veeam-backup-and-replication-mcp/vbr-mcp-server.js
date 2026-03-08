@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import express from "express";
 import cors from "cors";
 import swaggerUi from "swagger-ui-express";
-import swaggerJsdoc from "swagger-jsdoc";
+
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -43,27 +43,25 @@ async function loadTools() {
       fs.mkdirSync(toolsDir, { recursive: true });
     }
 
-    // Read tool files from the directory
-    const files = fs.readdirSync(toolsDir);
-    
+    // Read tool files from the directory (skip shared/ directory)
+    const files = fs.readdirSync(toolsDir).filter(f => f.endsWith('.js'));
+
     // Import and register each tool
     for (const file of files) {
-      if (file.endsWith('.js')) {
-        try {
-          const toolPath = path.join(toolsDir, file);
-          const toolModule = await import(`file://${toolPath}`);
-          
-          if (toolModule.default && typeof toolModule.default === 'function') {
-            // Register with MCP server
-            toolModule.default(server);
-            
-            // Store tool info for HTTP mode
-            const toolName = file.replace('.js', '').replace('-tool', '');
-            loadedTools.set(toolName, toolModule.default);
-          }
-        } catch (err) {
-          process.stderr.write(`Error loading tool ${file}: ${err.message}\n`);
+      try {
+        const toolPath = path.join(toolsDir, file);
+        const toolModule = await import(`file://${toolPath}`);
+
+        if (toolModule.default && typeof toolModule.default === 'function') {
+          // Register with MCP server
+          toolModule.default(server);
+
+          // Store tool info for HTTP mode
+          const toolName = file.replace('.js', '').replace('-tool', '');
+          loadedTools.set(toolName, toolModule.default);
         }
+      } catch (err) {
+        process.stderr.write(`Error loading tool ${file}: ${err.message}\n`);
       }
     }
   } catch (error) {
@@ -71,76 +69,64 @@ async function loadTools() {
   }
 }
 
-// Generate OpenAPI schema for a tool
-function generateOpenAPISchema(toolName, toolFunction) {
-  // This is a simplified schema generation
-  // In a real implementation, you'd parse the tool's actual schema
-  return {
-    openapi: "3.0.0",
-    info: {
-      title: `${toolName} Tool`,
-      version: "1.0.0",
-      description: `MCP Tool: ${toolName}`
-    },
-    paths: {
-      [`/${toolName}`]: {
-        post: {
-          summary: `Execute ${toolName}`,
-          description: `Executes the ${toolName} MCP tool`,
-          requestBody: {
-            required: true,
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  properties: {
-                    // Add properties based on tool schema
-                  }
-                }
-              }
-            }
-          },
-          responses: {
-            "200": {
-              description: "Successful execution",
-              content: {
-                "application/json": {
-                  schema: {
-                    type: "object",
-                    properties: {
-                      content: {
-                        type: "array",
-                        items: {
-                          type: "object",
-                          properties: {
-                            type: { type: "string" },
-                            text: { type: "string" }
-                          }
-                        }
-                      },
-                      isError: { type: "boolean" }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  };
+// Simple in-memory rate limiter (60 req/min per IP)
+const rateLimitMap = new Map();
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT_MAX = 60;
+
+function rateLimiter(req, res, next) {
+  const ip = req.ip || req.connection.remoteAddress;
+  const now = Date.now();
+  const entry = rateLimitMap.get(ip);
+
+  if (!entry || now - entry.windowStart > RATE_LIMIT_WINDOW_MS) {
+    rateLimitMap.set(ip, { windowStart: now, count: 1 });
+    return next();
+  }
+
+  entry.count++;
+  if (entry.count > RATE_LIMIT_MAX) {
+    return res.status(429).json({ error: "Too many requests. Limit: 60 per minute." });
+  }
+  return next();
+}
+
+// API key auth middleware
+function apiKeyAuth(req, res, next) {
+  const apiKey = process.env.HTTP_API_KEY;
+  if (!apiKey) return next(); // no key configured = skip
+
+  // Skip auth for health and docs
+  if (req.path === '/health' || req.path === '/docs' || req.path.startsWith('/docs/') || req.path === '/openapi.json' || req.path === '/') {
+    return next();
+  }
+
+  const provided = req.headers['x-api-key'] || req.query.apiKey;
+  if (provided !== apiKey) {
+    return res.status(401).json({ error: "Invalid or missing API key. Provide X-API-Key header." });
+  }
+  return next();
 }
 
 // Create HTTP server with OpenAPI endpoints
 function createHttpServer() {
   const app = express();
-  
-  // Enable CORS
-  app.use(cors());
-  
+
+  // CORS - restricted origins
+  const allowedOrigins = process.env.CORS_ORIGINS
+    ? process.env.CORS_ORIGINS.split(',').map(o => o.trim())
+    : ['http://localhost:3000'];
+  app.use(cors({ origin: allowedOrigins }));
+
   // Parse JSON bodies
   app.use(express.json());
-  
+
+  // Rate limiting
+  app.use(rateLimiter);
+
+  // API key auth
+  app.use(apiKeyAuth);
+
   // Generate OpenAPI spec for all tools
   const openApiSpec = {
     openapi: "3.0.0",
@@ -154,11 +140,11 @@ function createHttpServer() {
       schemas: {}
     }
   };
-  
+
   // Create endpoints for each tool
   for (const [toolName, toolFunction] of loadedTools) {
     const endpoint = `/${toolName}`;
-    
+
     // Add to OpenAPI spec
     openApiSpec.paths[endpoint] = {
       post: {
@@ -202,30 +188,28 @@ function createHttpServer() {
         }
       }
     };
-    
+
     // Create the endpoint
     app.post(endpoint, async (req, res) => {
       try {
         // Create a mock MCP server context for the tool
         const mockServer = {
           tool: (name, schema, handler) => {
-            // Store the handler for execution
             mockServer.currentHandler = handler;
           }
         };
-        
+
         // Register the tool to get its handler
         toolFunction(mockServer);
-        
+
         if (mockServer.currentHandler) {
-          // Execute the tool
           const result = await mockServer.currentHandler(req.body);
           res.json(result);
         } else {
           res.status(500).json({ error: "Tool handler not found" });
         }
       } catch (error) {
-        res.status(500).json({ 
+        res.status(500).json({
           error: error.message,
           content: [{ type: "text", text: `Error: ${error.message}` }],
           isError: true
@@ -233,25 +217,25 @@ function createHttpServer() {
       }
     });
   }
-  
+
   // Serve OpenAPI spec
   app.get('/openapi.json', (req, res) => {
     res.json(openApiSpec);
   });
-  
+
   // Serve Swagger UI
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
-  
+
   // Health check endpoint
   app.get('/health', (req, res) => {
-    res.json({ 
-      status: 'healthy', 
-      mode: 'http', 
+    res.json({
+      status: 'healthy',
+      mode: 'http',
       tools: Array.from(loadedTools.keys()),
       timestamp: new Date().toISOString()
     });
   });
-  
+
   // Root endpoint
   app.get('/', (req, res) => {
     res.json({
@@ -267,7 +251,7 @@ function createHttpServer() {
       }
     });
   });
-  
+
   return app;
 }
 
@@ -275,49 +259,51 @@ function createHttpServer() {
 async function main() {
   // Load all tools first
   await loadTools();
-  
-  console.log(`Loaded ${loadedTools.size} tools: ${Array.from(loadedTools.keys()).join(', ')}`);
-  
+
+  process.stderr.write(`Loaded ${loadedTools.size} tools: ${Array.from(loadedTools.keys()).join(', ')}\n`);
+
   if (runHttpMode) {
-    console.log(`Starting HTTP server on port ${httpPort}...`);
+    if (!process.env.HTTP_API_KEY) {
+      process.stderr.write("WARNING: HTTP mode running without HTTP_API_KEY. Tool endpoints are unauthenticated.\n");
+    }
+    process.stderr.write(`Starting HTTP server on port ${httpPort}...\n`);
     const httpApp = createHttpServer();
-    
+
     httpApp.listen(httpPort, () => {
-      console.log(`🚀 HTTP server running on http://localhost:${httpPort}`);
-      console.log(`📚 API documentation available at http://localhost:${httpPort}/docs`);
-      console.log(`🔧 Available tools: ${Array.from(loadedTools.keys()).map(tool => `http://localhost:${httpPort}/${tool}`).join(', ')}`);
+      process.stderr.write(`HTTP server running on http://localhost:${httpPort}\n`);
+      process.stderr.write(`API documentation available at http://localhost:${httpPort}/docs\n`);
     });
   }
-  
+
   if (runMcpMode) {
-    console.log('Starting MCP server...');
-    
+    process.stderr.write('Starting MCP server...\n');
+
     // Start receiving messages on stdin and sending messages on stdout
     const transport = new StdioServerTransport();
     await server.connect(transport);
-    
-    console.log('✅ MCP server started successfully');
+
+    process.stderr.write('MCP server started successfully\n');
   }
-  
+
   if (!runHttpMode && !runMcpMode) {
-    console.log('No mode specified. Use --http for HTTP mode, --mcp for MCP mode, or both for hybrid mode.');
+    process.stderr.write('No mode specified. Use --http for HTTP mode, --mcp for MCP mode, or both for hybrid mode.\n');
     process.exit(1);
   }
 }
 
 // Handle graceful shutdown
 process.on('SIGINT', () => {
-  console.log('\n🛑 Shutting down gracefully...');
+  process.stderr.write('Shutting down gracefully...\n');
   process.exit(0);
 });
 
 process.on('SIGTERM', () => {
-  console.log('\n🛑 Shutting down gracefully...');
+  process.stderr.write('Shutting down gracefully...\n');
   process.exit(0);
 });
 
 // Start the server
 main().catch(error => {
-  console.error('❌ Failed to start server:', error);
+  process.stderr.write(`Failed to start server: ${error.message}\n`);
   process.exit(1);
 });

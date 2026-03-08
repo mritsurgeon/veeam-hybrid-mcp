@@ -1,12 +1,8 @@
 // tools/backup-sessions-tool.js
 import fetch from "node-fetch";
-import https from "https";
+import { httpsAgent } from "./shared/https-agent.js";
+import { getAuth, notAuthenticatedResponse } from "./shared/auth-store.js";
 import { z } from "zod";
-
-// Create an HTTPS agent that ignores self-signed certificates
-const httpsAgent = new https.Agent({
-  rejectUnauthorized: process.env.VEEAM_IGNORE_SSL === 'true'
-});
 
 export default function(server) {
   // Add backup job sessions tool
@@ -22,52 +18,44 @@ export default function(server) {
     },
     async (params) => {
       try {
-        if (!global.vbrAuth) {
-          return {
-            content: [{ 
-              type: "text", 
-              text: "Not authenticated. Please call auth-vbr tool first." 
-            }],
-            isError: true
-          };
-        }
-        
-        const { host, port = 9419, token, apiVersion = "1.2-rev0" } = global.vbrAuth;
-        const { 
-          limit = 100, 
-          skip = 0, 
+        const auth = getAuth();
+        if (!auth) return notAuthenticatedResponse();
+
+        const { host, port, token, apiVersion } = auth;
+        const {
+          limit = 100,
+          skip = 0,
           typeFilter,
           stateFilter,
           resultFilter,
           jobIdFilter
         } = params;
-        
+
         // Build query parameters
         const queryParams = new URLSearchParams({
           limit: limit.toString(),
           skip: skip.toString()
         });
-        
+
         // Only add typeFilter if specified (no default filter)
         if (typeFilter) {
           queryParams.append('typeFilter', typeFilter);
         }
-        
+
         if (stateFilter) {
           queryParams.append('stateFilter', stateFilter);
         }
-        
+
         if (resultFilter) {
           queryParams.append('resultFilter', resultFilter);
         }
-        
+
         if (jobIdFilter) {
           queryParams.append('jobIdFilter', jobIdFilter);
         }
-        
+
         const apiUrl = `https://${host}:${port}/api/v1/sessions?${queryParams.toString()}`;
-        console.log(`Fetching sessions from: ${apiUrl}`);
-        
+
         const response = await fetch(apiUrl, {
           method: 'GET',
           headers: {
@@ -77,21 +65,20 @@ export default function(server) {
           },
           agent: httpsAgent
         });
-        
+
         if (!response.ok) {
           const errorText = await response.text();
           throw new Error(`Failed to fetch sessions: ${response.status} ${response.statusText} - ${errorText}`);
         }
-        
+
         const sessionsData = await response.json();
-        console.log(`Received sessions data:`, JSON.stringify(sessionsData, null, 2));
-        
+
         // Check if we have any sessions
         if (!sessionsData.data || sessionsData.data.length === 0) {
           const filterInfo = typeFilter ? ` with type filter: ${typeFilter}` : " (no type filter applied)";
           return {
-            content: [{ 
-              type: "text", 
+            content: [{
+              type: "text",
               text: `No sessions found${filterInfo}. This could mean:\n` +
                     `1. No sessions exist for the specified criteria\n` +
                     `2. The filters are too restrictive\n` +
@@ -107,13 +94,13 @@ export default function(server) {
             isError: false
           };
         }
-        
+
         // Add a summary message at the beginning
         const total = sessionsData.pagination?.total || sessionsData.data.length;
         const count = sessionsData.data.length;
         const filterSummary = typeFilter ? ` (filtered by type: ${typeFilter})` : " (all session types)";
         const summary = `Retrieved ${count} sessions${filterSummary} out of ${total} total sessions`;
-        
+
         // Group sessions by type for better organization
         const sessionsByType = {};
         sessionsData.data.forEach(session => {
@@ -123,7 +110,7 @@ export default function(server) {
           }
           sessionsByType[sessionType].push(session);
         });
-        
+
         // Format the data for better readability
         const formattedResult = {
           summary,
@@ -148,18 +135,17 @@ export default function(server) {
             jobIdFilter: jobIdFilter || 'None'
           }
         };
-        
+
         return {
-          content: [{ 
-            type: "text", 
+          content: [{
+            type: "text",
             text: JSON.stringify(formattedResult, null, 2)
           }]
         };
       } catch (error) {
-        console.error('Error in get-backup-sessions:', error);
         return {
-          content: [{ 
-            type: "text", 
+          content: [{
+            type: "text",
             text: `Error fetching sessions: ${error.message}\n\n` +
                   `Debugging tips:\n` +
                   `1. Check if you're authenticated: call auth-vbr first\n` +
